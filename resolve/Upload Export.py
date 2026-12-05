@@ -87,7 +87,7 @@ BITRATE_CHOICES = ["20 Mbps", "30 Mbps", "50 Mbps (recommended)", "80 Mbps"]
 BITRATES = [20, 30, 50, 80]
 
 DEFAULTS = {"color": 1, "grade": 0, "encoder": 0, "res": 0, "fps": 0, "bitrate": 2,
-            "test_copies": False, "folder": EXPORT_DIR}
+            "folder": EXPORT_DIR}
 
 # Intermediate render codecs, best first (matched against Resolve's codec names)
 INTERMEDIATE_PREFS = [("mov", "ProRes 422 HQ"), ("mov", "DNxHR HQX"), ("mov", "DNxHR HQ"),
@@ -143,7 +143,7 @@ def engine_args(src, opts, status_file):
     """tiktok_make.py on the rendered master; it writes its status to status_file."""
     route = opts["route"]
     cmd = [ENGINE_PYTHON, "-I", "-X", "utf8", ENGINE_SCRIPT, src, "--route", route,
-           "--variants", "A,B" if opts["test_copies"] else "A", "--mbps", str(opts["mbps"]),
+           "--mbps", str(opts["mbps"]),
            "--out-dir", opts["folder"], "--name", opts["name"], "--status-file", status_file]
     if route != "sdr":
         gain, sat, shoulder = opts["grade"]
@@ -328,7 +328,7 @@ def combo_row(text, cid):
 
 
 win = disp.AddWindow(
-    {"ID": "UEWin", "WindowTitle": "Upload Export", "Geometry": [420, 280, 640, 440]},
+    {"ID": "UEWin", "WindowTitle": "Upload Export", "Geometry": [420, 280, 640, 415]},
     ui.VGroup({"Spacing": 8}, [
         ui.Label({"ID": "Timeline", "Text": "", "Weight": 0, "WordWrap": True}),
         ui.HGroup({"Weight": 0}, [label("File name"), ui.LineEdit({"ID": "Name"}),
@@ -341,7 +341,6 @@ win = disp.AddWindow(
         combo_row("Resolution", "Res"),
         combo_row("Frame rate", "Fps"),
         combo_row("Bitrate", "Bitrate"),
-        ui.CheckBox({"ID": "TestCopies", "Text": "Also make test copy B (second audio track)", "Weight": 0}),
         ui.HGroup({"Weight": 0}, [
             ui.Button({"ID": "OpenFolder", "Text": "Open folder", "Weight": 0, "MinimumSize": [110, 28]}),
             ui.Label({"Text": "", "Weight": 1}),
@@ -355,7 +354,7 @@ items = win.GetItems()
 COMBOS = [("Color", COLOR_CHOICES, "color"), ("Grade", GRADE_CHOICES, "grade"),
           ("Encoder", ENCODER_CHOICES, "encoder"), ("Res", RES_CHOICES, "res"),
           ("Fps", FPS_CHOICES, "fps"), ("Bitrate", BITRATE_CHOICES, "bitrate")]
-CONTROLS = [c[0] for c in COMBOS] + ["Name", "Folder", "Browse", "TestCopies"]
+CONTROLS = [c[0] for c in COMBOS] + ["Name", "Folder", "Browse"]
 
 prefs = load_prefs()
 for cid, choices, key in COMBOS:
@@ -363,7 +362,6 @@ for cid, choices, key in COMBOS:
         items[cid].AddItem(text)
     idx = prefs.get(key, DEFAULTS[key])
     items[cid].CurrentIndex = idx if isinstance(idx, int) and 0 <= idx < len(choices) else DEFAULTS[key]
-items["TestCopies"].Checked = bool(prefs.get("test_copies"))
 items["Folder"].Text = prefs.get("folder") or EXPORT_DIR
 
 state = {"job": None, "busy": False}
@@ -382,7 +380,6 @@ def update_rows():
 
 def current_prefs():
     p = {key: int(items[cid].CurrentIndex) for cid, _, key in COMBOS}
-    p["test_copies"] = bool(items["TestCopies"].Checked)
     p["folder"] = items["Folder"].Text.strip() or EXPORT_DIR
     return p
 
@@ -479,7 +476,6 @@ def on_go(ev):
         "short_side": RES_SHORT_SIDE[p["res"]],
         "fps": FPS_VALUES[p["fps"]],
         "mbps": BITRATES[p["bitrate"]],
-        "test_copies": p["test_copies"],
     }
     job = Export(project, timeline, opts)
     state["job"] = job

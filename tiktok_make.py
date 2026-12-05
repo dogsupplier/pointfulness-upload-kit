@@ -5,7 +5,7 @@
 """TikTok maker: turn a finished master into high-quality upload files.
 
     python tiktok_make.py master.mov                                # SDR (H.264), copy A
-    python tiktok_make.py master.mov --route hdr --variants A,B     # HLG + Dolby Vision; GPU (NVENC) by default, --cpu for x264/x265
+    python tiktok_make.py master.mov --route hdr                    # HLG + Dolby Vision; GPU (NVENC) by default, --cpu for x264/x265
     python tiktok_make.py master.mov --route hdr10                  # plain HDR10, no Dolby Vision (x265)
 
 Steps: probe and measure the master; scale and set the frame rate;
@@ -17,9 +17,7 @@ because NVENC can't write HDR10's mastering-display and MaxCLL/MaxFALL SEI);
 HDR only: per-shot Dolby Vision profile 8.4 metadata measured from the graded
 frames (dovi_tool); AAC audio; mux with MP4Box; then a check of every output.
 
-Copies:
-    A  plain
-    B  A + a second (duplicate) audio track, for an A/B upload test
+Output: one file, <name> [SDR].mp4, [HDR].mp4 or [HDR10].mp4.
 
 Tools: ffmpeg/ffprobe, plus dovi_tool (HDR route) and MP4Box. Found on PATH or
 in the usual install folders (see find_tool). Python standard library only.
@@ -349,10 +347,10 @@ def dv_config(fp, hevc, cwd, status):
 
 # ---------------------------------------------------------------- mux
 
-def mux(mp4box, video, audio, out, o, cwd, audio_copies=1):
+def mux(mp4box, video, audio, out, o, cwd):
     vopt = f':fps={o.fps}' + {'hdr': ':dvp=8.4:hdr=none:hvc1', 'hdr10': ':hvc1'}.get(o.route, '')
     cmd = [mp4box, '-add', os.path.basename(video) + vopt]
-    for _ in range(audio_copies if audio else 0):
+    if audio:
         cmd += ['-add', os.path.basename(audio)]
     cmd += ['-new', out]
     run(cmd, cwd=cwd)
@@ -466,20 +464,13 @@ def make(o):
         os.makedirs(o.out_dir, exist_ok=True)
         base = o.name or os.path.splitext(os.path.basename(src))[0]
         tag = {'hdr': 'HDR', 'hdr10': 'HDR10'}.get(o.route, 'SDR')
-        outs = {}
         status('Packaging')
-        a_path = os.path.join(work, 'A.mp4')
-        mux(mp4box, vid, aud, a_path, o, work)
-        for var in o.variants:
-            dst = os.path.join(o.out_dir, f'{base} [{tag} {var}].mp4')
-            if var == 'A':
-                shutil.copy2(a_path, dst)
-            elif var == 'B':
-                mux(mp4box, vid, aud, dst, o, work, audio_copies=2)
-            outs[var] = dst
+        dst = os.path.join(o.out_dir, f'{base} [{tag}].mp4')
+        mux(mp4box, vid, aud, os.path.join(work, 'out.mp4'), o, work)
+        shutil.move(os.path.join(work, 'out.mp4'), dst)
 
-        status('Checking the files')
-        report = [check(fp, p, o.route) for p in outs.values()]
+        status('Checking the file')
+        report = [check(fp, dst, o.route)]
         for r in report:
             print(f"  {r['file']}: {r['res']} {r['fps']} fps {r['codec']} {r['kbps']} kbps, transfer {r['transfer']}, "
                   f"DV {'yes' if r['dolby_vision'] else 'no'}, audio tracks {r['audio_tracks']}, "
@@ -501,7 +492,6 @@ def parse(argv):
     ap.add_argument('master')
     ap.add_argument('--route', choices=['sdr', 'hdr', 'hdr10'], default='sdr',
                     help='sdr: H.264 Rec.709; hdr: HLG + Dolby Vision 8.4; hdr10: PQ + HDR10 metadata, no Dolby Vision')
-    ap.add_argument('--variants', default='A', help='comma list of A, B')
     ap.add_argument('--res', type=int, choices=[720, 1080, 1440, 2160], help='short side; default: keep')
     ap.add_argument('--fps', type=int, help='default: the master\'s, rounded')
     ap.add_argument('--mbps', type=int, default=50)
@@ -523,12 +513,7 @@ def parse(argv):
     ap.add_argument('--status-file', help='write the latest status line here (for the Resolve script)')
     ap.add_argument('--keep-work', action='store_true')
     ap.add_argument('--json', action='store_true')
-    o = ap.parse_args(argv)
-    o.variants = [x.strip().upper() for x in o.variants.split(',') if x.strip()]
-    bad = [x for x in o.variants if x not in ('A', 'B')]
-    if bad:
-        ap.error(f'unknown variant(s): {bad}')
-    return o
+    return ap.parse_args(argv)
 
 
 if __name__ == '__main__':

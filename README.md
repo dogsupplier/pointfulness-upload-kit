@@ -43,7 +43,7 @@ python tiktok_make.py master.mov --route hdr --shoulder 0.65 --sat 1.15   # HLG 
 python tiktok_make.py master.mov --route hdr10                    # PQ + HDR10 metadata, no Dolby Vision (x265)
 #   --res 720|1080|1440|2160 (short side)  --fps 60  --mbps 50  --cpu
 #   --gain 2.2  --sat 1.3  --shoulder 0.65  --rolloff 1.5          # HDR grade
-#   --variants A,B  --audio-kbps 320  --no-audio  --out-dir DIR  --name NAME
+#   --audio-kbps 320  --no-audio  --out-dir DIR  --name NAME
 ```
 
 Frame your edit (vertical 1080x1920, or whatever you post) in your editor. The maker keeps the master's framing and aspect ratio.
@@ -53,9 +53,10 @@ Frame your edit (vertical 1080x1920, or whatever you post) in your editor. The m
   - **J+** (`--shoulder 0.65 --sat 1.15`, Upload Export's default): gain 2.2 up to 65% of peak, then a smooth roll into peak. Bright, with clean whites.
   - **J** (the flag defaults: gain 2.2, saturation 1.3): punchier, but clips highlights to flat white on bright edits.
   - `--rolloff k` is a softer curve with no clipping at all, for experimenting.
+  - The grades were tuned on a fairly dark edit. If your edit is very bright or very dark on average, the result could look washed out or too dark. The maker checks for this and adds a warning to its "Done" message, so check it on your phone before posting.
 - **HDR10**: the same graded picture converted from HLG to PQ (for a 1000-nit display), with mastering-display metadata and MaxCLL / MaxFALL measured from the frames. Always x265, because NVENC can't write the HDR10 SEI.
-- **Copies**: `A` is the plain file. `B` is A plus a duplicate audio track, for A/B upload tests.
-- Audio is always AAC (320 kbps by default). The maker warns when an HDR grade is likely to blow out or darken the master.
+
+You get one file: `<name> [SDR].mp4`, `<name> [HDR].mp4` or `<name> [HDR10].mp4`. Sound is AAC at 320 kbps.
 
 TikTok's upload API accepts 23 to 60 fps, so export at 60 even from 120 fps footage.
 
@@ -78,7 +79,6 @@ It renders the timeline (or its In/Out range, with subtitle tracks burned in) to
 | Resolution | **same as timeline** · 720p · 1080p · 1440p · 4K |
 | Frame rate | **same as timeline** · 60 · 30 · 24 |
 | Bitrate | 20 · 30 · **50** · 80 Mbps |
-| Test copy B | off by default |
 
 Defaults are in bold. Your last settings are remembered in `resolve-upload-export.json` in your user config folder.
 
