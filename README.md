@@ -23,6 +23,8 @@ For HDR (Dolby Vision): download `dovi_tool` for Windows from its [releases page
 
 ### macOS
 
+> macOS support is new and hasn't been tested on a real Mac yet. If something doesn't work, please [open an issue](https://github.com/dogsupplier/pointfulness-upload-kit/issues).
+
 With [Homebrew](https://brew.sh):
 
 ```
