@@ -8,7 +8,7 @@
     python tiktok_make.py master.mov --route hdr --variants A,B     # HLG + Dolby Vision; GPU (NVENC) by default, --cpu for x264/x265
     python tiktok_make.py master.mov --route hdr10                  # plain HDR10, no Dolby Vision (x265)
 
-Steps: probe and measure the master; frame, scale and set the frame rate;
+Steps: probe and measure the master; scale and set the frame rate;
 color (SDR: Rec.709 as is; HDR: grade J = gain 2.2, saturation 1.3, bottom 1%
 crushed, tagged 10-bit BT.2020 HLG; HDR10: the same grade J picture converted
 to BT.2020 PQ as a 1000-nit HLG display would show it); encode at a high bitrate
@@ -35,16 +35,6 @@ TOOL_DIRS = {
     'ffprobe': [os.environ.get('FFMPEG_DIR', ''), '/opt/homebrew/opt/ffmpeg-full/bin', '/opt/homebrew/bin', '/usr/local/bin'],
     'dovi_tool': [os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs', 'dovi_tool'), '/opt/homebrew/bin'],
     'MP4Box': [r'C:\Program Files\GPAC', '/opt/homebrew/bin', '/Applications/GPAC.app/Contents/MacOS'],
-}
-
-# Framing for a horizontal master (same choices as the Resolve Upload Export script).
-FRAMES = {
-    'keep': None,
-    'blur': "split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-            "boxblur=30:2,eq=brightness=-0.05[bg];[b]scale=1080:1920:force_original_aspect_ratio=decrease[fg];"
-            "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1",
-    'stretch2x': "scale=1080:'min(1920,trunc(2160*ih/iw/2)*2)',pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1",
-    'fill': "scale=1080:1920,setsar=1",
 }
 
 # Grade J (checked on a phone screen).
@@ -238,8 +228,7 @@ def content_light(ff, o, link, cwd, status):
     max(R,G,B) of any pixel, MaxFALL = brightest frame average of it. Downscaling averages tiny
     highlights away, so MaxCLL can read a little low."""
     status('Measuring HDR10 brightness')
-    frame = (FRAMES[o.frame] + ',') if FRAMES[o.frame] else ''
-    chain = (f"[0:v:0]{frame}fps=5,scale=128:128:flags=area:in_color_matrix=bt709:out_color_matrix=bt709,"
+    chain = (f"[0:v:0]fps=5,scale=128:128:flags=area:in_color_matrix=bt709:out_color_matrix=bt709,"
              f"{grade_j_rgb(o.gain, pq=True, sat=o.sat, rolloff=o.rolloff, shoulder=o.shoulder)},format=gbrp16le[v]")
     r = subprocess.run([ff, '-hide_banner', '-loglevel', 'error', '-i', os.path.basename(link),
                         '-filter_complex', chain, '-map', '[v]', '-f', 'rawvideo', '-'],
@@ -266,8 +255,6 @@ def content_light(ff, o, link, cwd, status):
 
 def video_filter(o, src_w, src_h):
     chain = []
-    if FRAMES[o.frame]:
-        chain.append(FRAMES[o.frame])
     if o.res:
         s = o.res
         chain.append(f"scale=w='if(gte(iw,ih),-2,{s})':h='if(gte(iw,ih),{s},-2)':flags=lanczos"
@@ -437,11 +424,15 @@ def make(o):
         if m:
             print(f"Master: {v['width']}x{v['height']} {fps_of(v):.2f} fps, {duration:.1f} s, "
                   f"mean Y' {m['mean']:.2f}", flush=True)
-            if o.route != 'sdr' and not o.rolloff and not 0.12 <= m['mean'] <= 0.45:
+            # Grade J's gain 2.2 was tuned on a dark edit (mean 0.19). J+ (--shoulder) and --rolloff
+            # already keep bright edits from blowing out, so only a dark edit warns with those.
+            bright, dark = m['mean'] > 0.45, m['mean'] < 0.12
+            if o.route != 'sdr' and (dark or (bright and not o.rolloff and not o.shoulder)):
+                fix = ('use grade J+ (--shoulder 0.65 --sat 1.15) or a lower --gain' if bright
+                       else f"try --gain {min(2.6, 0.42 / max(m['mean'], 0.01)):.1f}")
                 warnings.append(
-                    f"Brightness: the HDR gain {o.gain} was tuned on a dark edit (mean 0.19); this one is "
-                    f"{m['mean']:.2f}, so it may look {'blown out' if m['mean'] > 0.45 else 'dark'}. Check it on the "
-                    f"phone first; a gain of about {max(1.2, min(2.6, 0.42 / max(m['mean'], 0.01))):.1f} should suit it.")
+                    f"Brightness: this master's mean level is {m['mean']:.2f} (the HDR grade was tuned on 0.19), "
+                    f"so it may look {'blown out' if bright else 'dark'}. Check it on a phone first, or {fix}.")
                 print('  WARNING: ' + warnings[-1], flush=True)
 
         if o.route == 'hdr10':
@@ -513,19 +504,18 @@ def parse(argv):
     ap.add_argument('--variants', default='A', help='comma list of A, B')
     ap.add_argument('--res', type=int, choices=[720, 1080, 1440, 2160], help='short side; default: keep')
     ap.add_argument('--fps', type=int, help='default: the master\'s, rounded')
-    ap.add_argument('--mbps', type=int, default=28)
+    ap.add_argument('--mbps', type=int, default=50)
     # GPU is the default: in a 4K test at 28 Mbps NVENC matched x264/x265 within 0.2 VMAF and ran
     # about 3x faster than x265 fast.
     ap.add_argument('--cpu', dest='gpu', action='store_false', help='x264/x265 (fast) instead of NVENC')
     ap.add_argument('--gpu', dest='gpu', action='store_true', default=True, help=argparse.SUPPRESS)
-    ap.add_argument('--frame', choices=list(FRAMES), default='keep')
     ap.add_argument('--gain', type=float, default=GAIN, help='HDR grade gain (grade J: 2.2)')
     ap.add_argument('--sat', type=float, default=SAT, help='HDR grade saturation (grade J: 1.3)')
     ap.add_argument('--rolloff', type=float, help='HDR grade: highlight roll-off curve of strength k instead of '
                                                   'the linear --gain (no clipping; k 1.0 soft, 1.5 medium, 2.0 strong)')
     ap.add_argument('--shoulder', type=float, help='HDR grade: keep the linear --gain up to this output level '
                                                    '(0-1), then bend into peak instead of clipping (J+: 0.65)')
-    ap.add_argument('--audio-kbps', type=int, default=256)
+    ap.add_argument('--audio-kbps', type=int, default=320)
     ap.add_argument('--no-audio', action='store_true')
     ap.add_argument('--out-dir', default=os.path.join(
         os.path.expanduser('~'), 'Movies' if sys.platform == 'darwin' else 'Videos', 'TikTok'))

@@ -3,8 +3,8 @@
 By [@pointfulness](https://www.tiktok.com/@pointfulness). The tools I use to post my edits: they make the best possible TikTok upload from a finished edit, then check what TikTok actually serves.
 
 - **`tiktok_check.py`**: paste a post link and get a verdict. Either TikTok passed the upload through untouched (one served stream), or it re-encoded it into its usual ladder of renditions. It also reports what is served (resolution, codec, HDR / HLG / Dolby Vision, bitrate, unique-frame fps), fingerprints of known upload tools, and the post's traction. `recheck` checks every logged link again and flags verdicts that changed.
-- **`tiktok_make.py`**: turns a master file into upload files: framing for vertical, resolution, frame rate, an SDR or HDR grade, a high-bitrate encode with 2 s keyframes, optional per-shot Dolby Vision metadata, and a check of every output.
-- **`resolve/Upload Export.py`**: a DaVinci Resolve script. It renders the timeline to ProRes, then encodes it with ffmpeg, or hands it to `tiktok_make.py`.
+- **`tiktok_make.py`**: turns a master file into upload files: resolution, frame rate, an SDR or HDR grade, a high-bitrate encode with 2 s keyframes, optional per-shot Dolby Vision metadata, and a check of every output.
+- **`resolve/Upload Export.py`**: a DaVinci Resolve script that puts the maker in a window. It renders the timeline to ProRes and hands it to `tiktok_make.py`.
 
 What it doesn't do: this kit has no tricks that make TikTok skip its re-encode (malformed audio, spoofed TikTok metadata and the like). It makes a clean, high-quality, standards-compliant file. Whether TikTok re-encodes it is up to TikTok. The checker tells you which happened.
 
@@ -39,18 +39,23 @@ Verdict rules:
 
 ```
 python tiktok_make.py master.mov                                  # SDR: H.264 High, Rec.709
-python tiktok_make.py master.mov --route hdr                      # HLG + Dolby Vision 8.4 (HEVC Main10)
+python tiktok_make.py master.mov --route hdr --shoulder 0.65 --sat 1.15   # HLG + Dolby Vision 8.4, grade J+
 python tiktok_make.py master.mov --route hdr10                    # PQ + HDR10 metadata, no Dolby Vision (x265)
-#   --res 720|1080|1440|2160  --fps 60  --mbps 28  --frame keep|blur|stretch2x|fill  --cpu
+#   --res 720|1080|1440|2160 (short side)  --fps 60  --mbps 50  --cpu
 #   --gain 2.2  --sat 1.3  --shoulder 0.65  --rolloff 1.5          # HDR grade
-#   --variants A,B  --audio-kbps 256  --no-audio  --out-dir DIR  --name NAME
+#   --variants A,B  --audio-kbps 320  --no-audio  --out-dir DIR  --name NAME
 ```
 
+Frame your edit (vertical 1080x1920, or whatever you post) in your editor. The maker keeps the master's framing and aspect ratio.
+
 - **SDR**: H.264 High, Rec.709, 2 s keyframe interval.
-- **HDR**: "grade J" lifts an SDR master into HLG: gain 2.2, saturation 1.3, bottom 1% crushed, 10-bit BT.2020 HLG. Per-shot Dolby Vision profile 8.4 L1 metadata is measured from the graded frames. `--shoulder 0.65 --sat 1.15` ("J+") keeps J's brightness but rolls the top 35% into peak instead of clipping, which helps bright edits. `--rolloff k` is a softer curve with no clipping at all.
+- **HDR**: lifts an SDR master into 10-bit BT.2020 HLG, with per-shot Dolby Vision profile 8.4 L1 metadata measured from the graded frames. Two grades:
+  - **J+** (`--shoulder 0.65 --sat 1.15`, Upload Export's default): gain 2.2 up to 65% of peak, then a smooth roll into peak. Bright, with clean whites.
+  - **J** (the flag defaults: gain 2.2, saturation 1.3): punchier, but clips highlights to flat white on bright edits.
+  - `--rolloff k` is a softer curve with no clipping at all, for experimenting.
 - **HDR10**: the same graded picture converted from HLG to PQ (for a 1000-nit display), with mastering-display metadata and MaxCLL / MaxFALL measured from the frames. Always x265, because NVENC can't write the HDR10 SEI.
 - **Copies**: `A` is the plain file. `B` is A plus a duplicate audio track, for A/B upload tests.
-- The maker warns when an HDR gain is likely to blow out or darken the master.
+- Audio is always AAC (320 kbps by default). The maker warns when an HDR grade is likely to blow out or darken the master.
 
 TikTok's upload API accepts 23 to 60 fps, so export at 60 even from 120 fps footage.
 
@@ -63,9 +68,29 @@ TikTok's upload API accepts 23 to 60 fps, so export at 60 even from 120 fps foot
 2. Edit its SETTINGS block, or set the `TIKTOK_UPLOAD_KIT` environment variable to this repo's folder so it finds `tiktok_make.py`. Leave `TOOLS_DIR` blank if ffmpeg is on PATH.
 3. In Resolve: Workspace > Scripts > Upload Export.
 
-It renders the timeline (or its In/Out range) and then either encodes it directly (HDR10 looks converted from Rec.709, or standard SDR) or passes it to the maker (the three "TikTok" colour choices). Settings are remembered in `resolve-upload-export.json` in your user config folder.
+It renders the timeline (or its In/Out range, with subtitle tracks burned in) to ProRes 422 HQ, or DNxHR if ProRes isn't offered, and hands that to the maker. The window:
 
-From Resolve 21.1 on, Python scripts only appear in the Scripts menu in Resolve Studio.
+| Setting | Choices |
+|---|---|
+| Color | SDR (H.264) · **HDR - HLG + Dolby Vision** · HDR10 |
+| HDR grade | **J+** · J (greyed out for SDR) |
+| Encoder | **GPU (NVENC)** · CPU (greyed out for HDR10, which always uses the CPU) |
+| Resolution | **same as timeline** · 720p · 1080p · 1440p · 4K |
+| Frame rate | **same as timeline** · 60 · 30 · 24 |
+| Bitrate | 20 · 30 · **50** · 80 Mbps |
+| Test copy B | off by default |
+
+Defaults are in bold. Your last settings are remembered in `resolve-upload-export.json` in your user config folder.
+
+### Free Resolve or Studio?
+
+| Resolve version | Upload Export |
+|---|---|
+| Free, up to 21.0.x | Works from Workspace > Scripts. |
+| Studio, any version | Works. |
+| Free 21.1 and later | Doesn't show up. Blackmagic moved Python scripting to Studio in 21.1, and the free version no longer lists `.py` scripts. Export a master from the Deliver page and run the maker from the command line instead. |
+
+The free version also renders at most UHD (3840x2160) and 60 fps, which is more than TikTok takes anyway.
 
 ## Licence
 
