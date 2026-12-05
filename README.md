@@ -1,6 +1,6 @@
-# tiktok-upload-kit
+# pointfulness-upload-kit
 
-Tools for making the best possible TikTok upload from a finished edit, and for checking what TikTok actually serves afterwards.
+By [@pointfulness](https://www.tiktok.com/@pointfulness). The tools I use to post my edits: they make the best possible TikTok upload from a finished edit, then check what TikTok actually serves.
 
 - **`tiktok_check.py`**: paste a post link and get a verdict. Either TikTok passed the upload through untouched (one served stream), or it re-encoded it into its usual ladder of renditions. It also reports what is served (resolution, codec, HDR / HLG / Dolby Vision, bitrate, unique-frame fps), fingerprints of known upload tools, and the post's traction. `recheck` checks every logged link again and flags verdicts that changed.
 - **`tiktok_make.py`**: turns a master file into upload files: framing for vertical, resolution, frame rate, an SDR or HDR grade, a high-bitrate encode with 2 s keyframes, optional per-shot Dolby Vision metadata, and a check of every output.
@@ -69,4 +69,4 @@ From Resolve 21.1 on, Python scripts only appear in the Scripts menu in Resolve 
 
 ## Licence
 
-GPL-3.0, see [LICENSE](LICENSE). Not affiliated with TikTok, ByteDance, Dolby or Blackmagic Design. Follow TikTok's terms when you upload.
+Copyright (C) 2026 pointfulness. GPL-3.0, see [LICENSE](LICENSE). Not affiliated with TikTok, ByteDance, Dolby or Blackmagic Design. Follow TikTok's terms when you upload.

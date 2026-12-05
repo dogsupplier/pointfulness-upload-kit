@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# pointfulness-upload-kit, by @pointfulness (https://www.tiktok.com/@pointfulness)
+# Copyright (C) 2026 pointfulness
+# Licensed under the GNU General Public License v3.0 or later. See LICENSE.
 """TikTok maker: turn a finished master into high-quality upload files.
 
     python tiktok_make.py master.mov                                # SDR (H.264), copy A

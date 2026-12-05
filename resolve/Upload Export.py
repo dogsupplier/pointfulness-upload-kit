@@ -1,3 +1,6 @@
+# pointfulness-upload-kit, by @pointfulness (https://www.tiktok.com/@pointfulness)
+# Copyright (C) 2026 pointfulness
+# Licensed under the GNU General Public License v3.0 or later. See LICENSE.
 """
 Upload Export for DaVinci Resolve
 ---------------------------------

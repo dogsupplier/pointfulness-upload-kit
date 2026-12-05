@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# pointfulness-upload-kit, by @pointfulness (https://www.tiktok.com/@pointfulness)
+# Copyright (C) 2026 pointfulness
+# Licensed under the GNU General Public License v3.0 or later. See LICENSE.
 """TikTok quality checker: did TikTok serve your upload untouched, or re-encode it?
 
   python tiktok_check.py <link> [<link> ...]   check posts, log each one
