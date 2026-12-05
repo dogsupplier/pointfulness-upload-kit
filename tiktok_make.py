@@ -58,6 +58,15 @@ class Fail(Exception):
 
 # ---------------------------------------------------------------- helpers
 
+def nvenc_works(ff, encoder):
+    """NVENC needs an NVIDIA GPU. ffmpeg builds list it either way (and Macs never have it), so
+    encode one tiny frame to find out."""
+    r = subprocess.run([ff, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.1',
+                        '-frames:v', '1', '-c:v', encoder] + (['-pix_fmt', 'p010le'] if 'hevc' in encoder else [])
+                       + ['-f', 'null', '-'], capture_output=True, creationflags=CREATE_NO_WINDOW)
+    return r.returncode == 0
+
+
 def find_tool(name):
     exe = name + ('.exe' if IS_WIN else '')
     hit = shutil.which(name) or shutil.which(name.lower())
@@ -438,6 +447,9 @@ def make(o):
             o.max_cll, o.max_fall = content_light(ff, o, link, work, status)
             print(f'HDR10: MaxCLL {o.max_cll} nits, MaxFALL {o.max_fall} nits'
                   + (' (encoding on the CPU: NVENC can\'t write HDR10 metadata)' if o.gpu else ''), flush=True)
+            o.gpu = False
+        if o.gpu and not nvenc_works(ff, 'h264_nvenc' if o.route == 'sdr' else 'hevc_nvenc'):
+            print('No NVIDIA GPU encoder available (NVENC), so encoding on the CPU instead.', flush=True)
             o.gpu = False
         ext = '.h264' if o.route == 'sdr' else '.hevc'
         vid = os.path.join(work, 'video' + ext)

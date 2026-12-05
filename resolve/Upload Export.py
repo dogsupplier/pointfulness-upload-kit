@@ -39,11 +39,19 @@ IS_WIN = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
 
 
+# Resolve on macOS starts with a bare PATH (/usr/bin:/bin...), so Homebrew's tools aren't on it.
+EXTRA_DIRS = [] if IS_WIN else ["/opt/homebrew/bin", "/usr/local/bin"]
+
+
+def _which(name):
+    return shutil.which(name, path=os.pathsep.join(EXTRA_DIRS + [os.environ.get("PATH", "")])) or ""
+
+
 def _tool(name):
     exe = name + (".exe" if IS_WIN else "")
     if TOOLS_DIR:
         return os.path.join(TOOLS_DIR, exe)
-    return shutil.which(name) or ""
+    return _which(name)
 
 
 def _config_dir():
@@ -58,7 +66,19 @@ EXPORT_DIR = EXPORT_DIR or os.path.join(os.path.expanduser("~"), "Movies" if sys
                                         "TikTok")
 if not ENGINE_SCRIPT and os.environ.get("TIKTOK_UPLOAD_KIT"):
     ENGINE_SCRIPT = os.path.join(os.environ["TIKTOK_UPLOAD_KIT"], "tiktok_make.py")
-ENGINE_PYTHON = ENGINE_PYTHON or shutil.which("python3") or shutil.which("python") or ""
+
+
+def _find_python():
+    # Windows: the py launcher first. A bare "python3" / "python" there is often Microsoft Store's
+    # WindowsApps shortcut, which opens the Store instead of running anything.
+    for name in (["py", "python"] if IS_WIN else ["python3", "python"]):
+        hit = _which(name)
+        if hit and "windowsapps" not in hit.lower():
+            return hit
+    return ""
+
+
+ENGINE_PYTHON = ENGINE_PYTHON or _find_python()
 PREFS_FILE = os.path.join(_config_dir(), "resolve-upload-export.json")
 
 # ------------------------------ choices ------------------------------
@@ -73,7 +93,7 @@ GRADE_CHOICES = ["J+ - bright, soft whites (shoulder 0.65, sat 1.15)",
 GRADES = [(2.2, 1.15, 0.65), (2.2, 1.3, None)]          # (gain, saturation, shoulder)
 
 # HDR10 always encodes on the CPU: NVENC can't write HDR10's mastering-display / MaxCLL metadata.
-ENCODER_CHOICES = ["GPU - NVENC (fast)", "CPU - x264 / x265 (slower, same quality)"]
+ENCODER_CHOICES = ["GPU - NVENC (fast; NVIDIA only, otherwise uses the CPU)", "CPU - x264 / x265 (slower, same quality)"]
 
 # Resolution = size of the short side (1080 -> 1920x1080 or 1080x1920).
 RES_CHOICES = ["Same as timeline", "720p", "1080p", "1440p", "4K (2160p)"]
@@ -240,6 +260,7 @@ class Export:
 
         os.makedirs(self.opts["folder"], exist_ok=True)
         env = dict(os.environ)
+        env["PATH"] = os.pathsep.join(EXTRA_DIRS + [env.get("PATH", "")])
         if TOOLS_DIR:
             env["FFMPEG_DIR"] = TOOLS_DIR
         # the engine's own output goes to a log file: an unread pipe fills up and freezes it
