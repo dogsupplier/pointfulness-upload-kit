@@ -27,14 +27,22 @@ echo
 echo "  1 = SDR (H.264)"
 echo "  2 = HDR - HLG + Dolby Vision, grade J+  (recommended)"
 echo "  3 = HDR10, grade J+"
+echo "  4 = HDR - HLG + Dolby Vision, natural (your edit's own colors, brighter)"
+echo "  5 = HDR10, natural"
 echo
-read -r -p "Pick 1, 2 or 3 and press Return [2]: " N
+read -r -p "Pick 1 to 5 and press Return [2]: " N
 case "${N:-2}" in
     1) ARGS=(--route sdr) ;;
     2) ARGS=(--route hdr --shoulder 0.65 --sat 1.15) ;;
     3) ARGS=(--route hdr10 --shoulder 0.65 --sat 1.15) ;;
-    *) echo "Not 1, 2 or 3."; read -r -p "Press Return to close."; exit 1 ;;
+    4) ARGS=(--route hdr) ;;
+    5) ARGS=(--route hdr10) ;;
+    *) echo "Not 1 to 5."; read -r -p "Press Return to close."; exit 1 ;;
 esac
+if [ "$N" = 4 ] || [ "$N" = 5 ]; then
+    read -r -p "Intensity 0-100 (0 = as bright as SDR) [50]: " I
+    ARGS+=(--natural "${I:-50}")
+fi
 
 python3 tiktok_make.py "$SRC" "${ARGS[@]}" --out-dir "$(dirname "$SRC")"
 echo

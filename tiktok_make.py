@@ -7,11 +7,13 @@
     python tiktok_make.py master.mov                                # SDR (H.264), copy A
     python tiktok_make.py master.mov --route hdr                    # HLG + Dolby Vision; GPU (NVENC) by default, --cpu for x264/x265
     python tiktok_make.py master.mov --route hdr10                  # plain HDR10, no Dolby Vision (x265)
+    python tiktok_make.py master.mov --route hdr --natural 50       # HDR with the edit's own colors and contrast
 
 Steps: probe and measure the master; scale and set the frame rate;
 color (SDR: Rec.709 as is; HDR: grade J = gain 2.2, saturation 1.3, bottom 1%
 crushed, tagged 10-bit BT.2020 HLG; HDR10: the same grade J picture converted
-to BT.2020 PQ as a 1000-nit HLG display would show it); encode at a high bitrate
+to BT.2020 PQ as a 1000-nit HLG display would show it; --natural converts the
+colors instead of grading them); encode at a high bitrate
 with a 2 s keyframe interval (CPU x264/x265 or GPU NVENC; HDR10 always x265,
 because NVENC can't write HDR10's mastering-display and MaxCLL/MaxFALL SEI);
 HDR only: per-shot Dolby Vision profile 8.4 metadata measured from the graded
@@ -49,6 +51,9 @@ SHOT_MIN, SHOT_MAX = 12, 240
 HDR10_PEAK = 1000
 MASTER_DISPLAY = 'G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1)'
 PQ_LUT = 'hlg_to_pq.cube'           # written into the work folder; ffmpeg runs there
+NATURAL_LUT = 'natural.cube'        # same
+# Linear BT.709 -> BT.2020 primaries (ITU-R BT.2087).
+BT709_TO_2020 = ((0.627404, 0.329283, 0.043313), (0.069097, 0.919540, 0.011362), (0.016391, 0.088013, 0.895595))
 PQ_M1, PQ_M2, PQ_C1, PQ_C2, PQ_C3 = 0.1593017578125, 78.84375, 0.8359375, 18.8515625, 18.6875
 
 
@@ -143,6 +148,30 @@ def even(x):
     return int(round(x / 2)) * 2
 
 
+def hdr_kind(stream):
+    """What makes this stream HDR already ('PQ', 'HLG' or 'Dolby Vision'), or None."""
+    if any('DOVI' in (sd.get('side_data_type') or '') for sd in stream.get('side_data_list', [])):
+        return 'Dolby Vision'
+    return {'smpte2084': 'PQ', 'arib-std-b67': 'HLG'}.get(stream.get('color_transfer'))
+
+
+def require_sdr(stream, o):
+    """Every route starts from an SDR master; lifting HDR a second time wrecks it. Tags can be wrong,
+    so --assume-sdr (or a yes in the terminal) goes ahead anyway."""
+    kind = hdr_kind(stream)
+    if not kind or o.assume_sdr:
+        return
+    print(f'This video is already HDR ({kind}). The kit needs an SDR (Rec.709) export.', flush=True)
+    if sys.stdin and sys.stdin.isatty():
+        try:
+            if input('If it is really SDR with the wrong tag, type y to continue [n]: ').strip().lower() in ('y', 'yes'):
+                return
+        except EOFError:
+            pass
+    raise Fail(f'the master is already HDR ({kind}). Export it as SDR (Rec.709) and try again. '
+               'If it is really SDR with the wrong tag, use --assume-sdr.')
+
+
 # ---------------------------------------------------------------- measure
 
 def measure(fp, src, cwd):
@@ -190,10 +219,48 @@ def grade_j_rgb(gain, pq=False, sat=SAT, rolloff=None, shoulder=None):
     return rgb + (f",format=gbrp16le,lut3d=file={PQ_LUT}:interp=tetrahedral" if pq else '')
 
 
-def grade_j(gain, pq=False, sat=SAT, rolloff=None, shoulder=None):
-    """Grade J, to 10-bit BT.2020 YUV tagged HLG (Dolby Vision route) or PQ (HDR10 route)."""
-    trc = 'smpte2084' if pq else 'arib-std-b67'
-    return (grade_j_rgb(gain, pq, sat, rolloff, shoulder) + ",scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,"
+def hlg_oetf(e):
+    a, b, c = 0.17883277, 0.28466892, 0.55991073
+    return math.sqrt(3 * e) if e <= 1 / 12 else a * math.log(12 * e - b) + c
+
+
+def natural_nits(intensity):
+    """--natural 0-100 -> how bright SDR white gets: 100 nits (as SDR) to 1000."""
+    return 100 + 9 * intensity
+
+
+def write_natural_lut(path, white, pq, n=65):
+    """3D LUT, BT.709 SDR -> BT.2020 HDR with nothing graded: BT.1886 decode (gamma 2.4), real
+    primaries conversion, SDR white at `white` nits, then PQ, or HLG for a 1000-nit display
+    (inverse OOTF, system gamma 1.2). Both show the same picture on a 1000-nit screen."""
+    lin = [(i / (n - 1)) ** 2.4 for i in range(n)]
+    rows = ['LUT_3D_SIZE %d' % n]
+    for b in range(n):              # .cube order: red changes fastest
+        for g in range(n):
+            for r in range(n):
+                nits = [white * (m[0] * lin[r] + m[1] * lin[g] + m[2] * lin[b]) for m in BT709_TO_2020]
+                if pq:
+                    out = [pq_encode(x) for x in nits]
+                else:
+                    y = (0.2627 * nits[0] + 0.6780 * nits[1] + 0.0593 * nits[2]) / 1000
+                    k = y ** (1 / 1.2 - 1) / 1000 if y > 0 else 0.0
+                    out = [hlg_oetf(min(k * x, 1.0)) for x in nits]
+                rows.append('%.6f %.6f %.6f' % tuple(out))
+    with open(path, 'w') as fh:
+        fh.write('\n'.join(rows) + '\n')
+
+
+def grade_rgb(o):
+    """The chosen HDR look, SDR YUV in, RGB out (PQ on the HDR10 route, otherwise HLG)."""
+    if o.natural is not None:
+        return f"format=gbrp16le,lut3d=file={NATURAL_LUT}:interp=tetrahedral"
+    return grade_j_rgb(o.gain, o.route == 'hdr10', o.sat, o.rolloff, o.shoulder)
+
+
+def grade_hdr(o):
+    """The chosen look, to 10-bit BT.2020 YUV tagged HLG (Dolby Vision route) or PQ (HDR10 route)."""
+    trc = 'smpte2084' if o.route == 'hdr10' else 'arib-std-b67'
+    return (grade_rgb(o) + ",scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,"
             f"setparams=color_primaries=bt2020:color_trc={trc}:colorspace=bt2020nc:range=tv")
 
 
@@ -236,7 +303,7 @@ def content_light(ff, o, link, cwd, status):
     highlights away, so MaxCLL can read a little low."""
     status('Measuring HDR10 brightness')
     chain = (f"[0:v:0]fps=5,scale=128:128:flags=area:in_color_matrix=bt709:out_color_matrix=bt709,"
-             f"{grade_j_rgb(o.gain, pq=True, sat=o.sat, rolloff=o.rolloff, shoulder=o.shoulder)},format=gbrp16le[v]")
+             f"{grade_rgb(o)},format=gbrp16le[v]")
     r = subprocess.run([ff, '-hide_banner', '-loglevel', 'error', '-i', os.path.basename(link),
                         '-filter_complex', chain, '-map', '[v]', '-f', 'rawvideo', '-'],
                        cwd=cwd, capture_output=True, creationflags=CREATE_NO_WINDOW)
@@ -272,8 +339,7 @@ def video_filter(o, src_w, src_h):
     chain.append('setsar=1')
     # Colour tags go on the frames themselves: encoders take the frames' tags over
     # -color_* options, and a master's own tags (e.g. PQ) would otherwise leak through.
-    chain.append(grade_j(o.gain, pq=o.route == 'hdr10', sat=o.sat, rolloff=o.rolloff, shoulder=o.shoulder)
-                 if o.route != 'sdr' else
+    chain.append(grade_hdr(o) if o.route != 'sdr' else
                  'format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv')
     return '[0:v:0]' + ','.join(chain) + '[v]'
 
@@ -415,6 +481,7 @@ def make(o):
     v = next((s for s in info['streams'] if s['codec_type'] == 'video'), None)
     if not v:
         raise Fail('the master has no video stream')
+    require_sdr(v, o)
     has_audio = any(s['codec_type'] == 'audio' for s in info['streams']) and not o.no_audio
     duration = float(info['format'].get('duration') or 0)
     o.fps = o.fps or round(fps_of(v)) or 60
@@ -434,7 +501,7 @@ def make(o):
             # Grade J's gain 2.2 was tuned on a dark edit (mean 0.19). J+ (--shoulder) and --rolloff
             # already keep bright edits from blowing out, so only a dark edit warns with those.
             bright, dark = m['mean'] > 0.45, m['mean'] < 0.12
-            if o.route != 'sdr' and (dark or (bright and not o.rolloff and not o.shoulder)):
+            if o.route != 'sdr' and o.natural is None and (dark or (bright and not o.rolloff and not o.shoulder)):
                 fix = ('use grade J+ (--shoulder 0.65 --sat 1.15) or a lower --gain' if bright
                        else f"try --gain {min(2.6, 0.42 / max(m['mean'], 0.01)):.1f}")
                 warnings.append(
@@ -442,6 +509,10 @@ def make(o):
                     f"so it may look {'blown out' if bright else 'dark'}. Check it on a phone first, or {fix}.")
                 print('  WARNING: ' + warnings[-1], flush=True)
 
+        if o.route != 'sdr' and o.natural is not None:
+            white = natural_nits(o.natural)
+            write_natural_lut(os.path.join(work, NATURAL_LUT), white, pq=o.route == 'hdr10')
+            print(f'Natural grade, intensity {o.natural}: SDR white at {white} nits', flush=True)
         if o.route == 'hdr10':
             write_hlg_to_pq_lut(os.path.join(work, PQ_LUT))
             o.max_cll, o.max_fall = content_light(ff, o, link, work, status)
@@ -517,6 +588,11 @@ def parse(argv):
                                                   'the linear --gain (no clipping; k 1.0 soft, 1.5 medium, 2.0 strong)')
     ap.add_argument('--shoulder', type=float, help='HDR grade: keep the linear --gain up to this output level '
                                                    '(0-1), then bend into peak instead of clipping (J+: 0.65)')
+    ap.add_argument('--natural', type=int, nargs='?', const=50, metavar='0-100',
+                    help="HDR without a grade: keeps the edit's own colors and contrast and only makes it brighter "
+                         '(0 = as bright as SDR, 100 = whites at 1000 nits; default 50). Replaces the grade options')
+    ap.add_argument('--assume-sdr', action='store_true',
+                    help='the master is SDR even though it is tagged HDR (otherwise HDR masters are refused)')
     ap.add_argument('--audio-kbps', type=int, default=320)
     ap.add_argument('--no-audio', action='store_true')
     ap.add_argument('--out-dir', default=os.path.join(
@@ -525,7 +601,15 @@ def parse(argv):
     ap.add_argument('--status-file', help='write the latest status line here (for the Resolve script)')
     ap.add_argument('--keep-work', action='store_true')
     ap.add_argument('--json', action='store_true')
-    return ap.parse_args(argv)
+    o = ap.parse_args(argv)
+    if o.natural is not None:
+        if not 0 <= o.natural <= 100:
+            ap.error('--natural goes from 0 to 100')
+        if o.route == 'sdr':
+            ap.error('--natural is an HDR look; add --route hdr or --route hdr10')
+        if o.shoulder or o.rolloff or o.gain != GAIN or o.sat != SAT:
+            ap.error("--natural can't be combined with --gain, --sat, --shoulder or --rolloff")
+    return o
 
 
 if __name__ == '__main__':
