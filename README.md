@@ -47,7 +47,9 @@ With an NVIDIA graphics card, the maker encodes on the GPU (NVENC), which is fas
    - **Final Cut Pro**: File > Share > Master File, **Apple ProRes 422 HQ**.
    - Other editors: ProRes 422 HQ, DNxHR HQ, or the highest-bitrate H.264 / H.265 they offer.
 2. **Windows**: drag the exported file onto `make_upload.bat`. **macOS**: double-click `make_upload.command`, then drag the file into the Terminal window and press Return.
-3. Pick 1 (SDR), 2 (HDR with Dolby Vision, recommended) or 3 (HDR10).
+3. Pick 1 (SDR), 2 (HDR with Dolby Vision, recommended) or 3 (HDR10). 4 and 5 are HDR and HDR10 with the **natural** look, which keeps your edit's own colors, and ask how bright to go.
+
+Export in SDR (Rec.709): the kit does the HDR part, and stops if your video is already HDR.
 
 The upload file is saved next to your export, as `<name> [SDR].mp4`, `<name> [HDR].mp4` or `<name> [HDR10].mp4`.
 
@@ -61,6 +63,7 @@ See [Resolve: Upload Export](#resolve-upload-export) below.
 python tiktok_make.py master.mov                                  # SDR: H.264 High, Rec.709
 python tiktok_make.py master.mov --route hdr --shoulder 0.65 --sat 1.15   # HLG + Dolby Vision 8.4, grade J+
 python tiktok_make.py master.mov --route hdr10                    # PQ + HDR10 metadata, no Dolby Vision (x265)
+python tiktok_make.py master.mov --route hdr --natural 50         # HDR with your edit's own colors, brighter
 #   --res 720|1080|1440|2160 (short side)  --fps 60  --mbps 50  --cpu
 #   --gain 2.2  --sat 1.3  --shoulder 0.65  --rolloff 1.5          # HDR grade
 #   --audio-kbps 320  --no-audio  --out-dir DIR  --name NAME
@@ -78,6 +81,8 @@ The maker keeps your export's framing and aspect ratio, so frame your edit in yo
   - **J** (the flag defaults: gain 2.2, saturation 1.3): punchier, but clips highlights to flat white on bright edits.
   - `--rolloff k` is a softer curve with no clipping at all, for experimenting.
   - The grades were tuned on a fairly dark edit. If your edit is very bright or very dark on average, the result could look washed out or too dark. The maker checks for this and adds a warning to its "Done" message, so check it on your phone before posting.
+- **Natural** (`--natural 0-100`, HDR and HDR10): no grade at all. It converts the colors from Rec.709 to BT.2020 properly and raises everything by the same amount, so contrast and hues stay as you made them. The number sets how bright white gets: 0 = 100 nits (as SDR), 50 = 550, 100 = 1000. J and J+ are looks: they lift the midtones much more and make colors more vivid. With HLG, very saturated blues clip a little near 100.
+- **Already-HDR masters** (PQ, HLG or Dolby Vision) are refused, because lifting them again ruins the picture. If yours is really SDR with the wrong tag, answer y when asked, or use `--assume-sdr` (`ASSUME_SDR` at the top of Upload Export).
 - **HDR10**: the same graded picture converted from HLG to PQ (for a 1000-nit display), with mastering-display metadata and MaxCLL / MaxFALL measured from the frames.
 
 Sound is AAC at 320 kbps. TikTok's upload API accepts 23 to 60 fps, so export at 60 even from 120 fps footage.
@@ -96,7 +101,7 @@ It renders the timeline (or its In/Out range, with subtitle tracks burned in) to
 | Setting | Choices |
 |---|---|
 | Color | SDR (H.264) · **HDR - HLG + Dolby Vision** · HDR10 |
-| HDR grade | **J+** · J (greyed out for SDR) |
+| HDR grade | **J+** · J · Natural soft / medium / bright (greyed out for SDR) |
 | Encoder | **GPU (NVENC)** · CPU (greyed out for HDR10, which always uses the CPU) |
 | Resolution | **same as timeline** · 720p · 1080p · 1440p · 4K |
 | Frame rate | **same as timeline** · 60 · 30 · 24 |

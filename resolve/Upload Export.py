@@ -25,6 +25,10 @@ TOOLS_DIR = ""
 # to this repo's folder. ENGINE_PYTHON blank = python3 / python on PATH.
 ENGINE_SCRIPT = ""
 ENGINE_PYTHON = ""
+
+# The kit refuses masters that are already HDR. True = your timeline is SDR even though
+# Resolve tags its renders as HDR.
+ASSUME_SDR = False
 # =====================================================================
 
 import json
@@ -88,9 +92,14 @@ ROUTES = ["sdr", "hdr", "hdr10"]
 # HDR only: how the SDR timeline is lifted into HDR. J is a linear gain 2.2 with saturation 1.3; it
 # clips everything above 1/2.2 of the signal to flat white. J+ keeps J's gain up to 65% of peak and
 # then bends into peak instead of clipping, with saturation 1.15: about as bright, cleaner whites.
+# Natural doesn't grade: it converts the colors properly and only raises the brightness.
 GRADE_CHOICES = ["J+ - bright, soft whites (shoulder 0.65, sat 1.15)",
-                 "J - punchy, clips highlights (gain 2.2, sat 1.3)"]
-GRADES = [(2.2, 1.15, 0.65), (2.2, 1.3, None)]          # (gain, saturation, shoulder)
+                 "J - punchy, clips highlights (gain 2.2, sat 1.3)",
+                 "Natural, soft - your colors, whites at 325 nits",
+                 "Natural, medium - your colors, whites at 550 nits",
+                 "Natural, bright - your colors, whites at 1000 nits"]
+GRADES = [["--gain", "2.2", "--sat", "1.15", "--shoulder", "0.65"], ["--gain", "2.2", "--sat", "1.3"],
+          ["--natural", "25"], ["--natural", "50"], ["--natural", "100"]]
 
 # HDR10 always encodes on the CPU: NVENC can't write HDR10's mastering-display / MaxCLL metadata.
 ENCODER_CHOICES = ["GPU - NVENC (fast; NVIDIA only, otherwise uses the CPU)", "CPU - x264 / x265 (slower, same quality)"]
@@ -166,8 +175,9 @@ def engine_args(src, opts, status_file):
            "--mbps", str(opts["mbps"]),
            "--out-dir", opts["folder"], "--name", opts["name"], "--status-file", status_file]
     if route != "sdr":
-        gain, sat, shoulder = opts["grade"]
-        cmd += ["--gain", "%g" % gain, "--sat", "%g" % sat] + (["--shoulder", "%g" % shoulder] if shoulder else [])
+        cmd += opts["grade"]
+    if ASSUME_SDR:
+        cmd.append("--assume-sdr")
     if opts["short_side"]:
         cmd += ["--res", str(opts["short_side"])]
     if opts["fps"]:
