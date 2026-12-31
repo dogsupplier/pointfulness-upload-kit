@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#15171b">
+<title>Upload Kit by pointfulness</title>
+<meta name="description" content="Turn a finished edit into a high-quality TikTok upload, in Dolby Vision, HDR10 or SDR. Runs in your browser; your video stays on your device.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315171b'/%3E%3Cpath d='M16 24V9m-6 6 6-6 6 6' fill='none' stroke='%23fff3dc' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preload" href="vendor/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <h1>Upload Kit</h1>
+  <p>Turn a finished edit into a high-quality TikTok upload. Your video never leaves this device.</p>
+</header>
+
+<main id="app" data-state="empty">
+  <p class="note" id="blocked" hidden></p>
+  <noscript><p class="note">This page needs JavaScript to convert video.</p></noscript>
+
+  <section class="stage" aria-label="Video">
+    <label class="pick" id="pick">
+      <input type="file" id="file" accept="video/*,.mov,.mp4,.mkv,.webm">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5m-4.5 4.5L12 5l4.5 4.5M5 15v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></svg>
+      <strong>Choose your video</strong>
+      <span>Export it in SDR, framed for TikTok</span>
+    </label>
+    <div class="player" id="player" hidden>
+      <video id="video" controls playsinline loop preload="metadata"></video>
+      <p id="nopreview" hidden></p>
+    </div>
+    <div class="compare" id="compare" role="group" aria-label="Which version to play" hidden>
+      <button type="button" id="show-before" aria-pressed="false">Original</button>
+      <button type="button" id="show-after" aria-pressed="true">Upload</button>
+    </div>
+    <div class="filebar" id="filebar" hidden>
+      <div><strong id="name"></strong><span id="facts"></span></div>
+      <button type="button" class="quiet" id="change">Change</button>
+    </div>
+  </section>
+
+  <form class="controls" id="controls" hidden>
+    <div class="note" id="already" hidden>
+      <p id="already-text"></p>
+      <label class="tick"><input type="checkbox" id="assume"> It's really SDR with the wrong tag</label>
+    </div>
+
+    <fieldset id="route">
+      <legend>Format</legend>
+      <label><input type="radio" name="route" value="hdr" checked><span><b>Dolby Vision</b><small>HDR, best on iPhones</small></span></label>
+      <label><input type="radio" name="route" value="hdr10"><span><b>HDR10</b><small>HDR without Dolby Vision</small></span></label>
+      <label><input type="radio" name="route" value="sdr"><span><b>SDR</b><small>Normal brightness, quickest</small></span></label>
+    </fieldset>
+
+    <fieldset id="look">
+      <legend>Look</legend>
+      <label><input type="radio" name="look" value="jplus" checked><span><b>J+</b><small>Bright and vivid, with soft whites</small></span></label>
+      <label><input type="radio" name="look" value="natural"><span><b>Natural</b><small>Your own colors, only brighter</small></span></label>
+      <div class="light" id="light" hidden>
+        <label for="level">Whites at <output id="nits" for="level">550 nits</output></label>
+        <input type="range" id="level" min="0" max="100" step="5" value="50">
+        <div class="ends" aria-hidden="true"><span>Same as SDR</span><span>Brightest</span></div>
+      </div>
+    </fieldset>
+
+    <div class="row">
+      <label for="mbps">Bitrate</label>
+      <select id="mbps">
+        <option value="20">20 Mbps</option>
+        <option value="30" selected>30 Mbps</option>
+        <option value="50">50 Mbps</option>
+      </select>
+    </div>
+    <p class="plan" id="plan"></p>
+    <button type="submit" class="go" id="go">Make the upload</button>
+  </form>
+
+  <section class="working" id="working" hidden>
+    <p><strong id="step" role="status"></strong> <span id="percent"></span></p>
+    <progress id="bar" max="1"></progress>
+    <p class="hint">Keep this page open and your screen on.</p>
+    <button type="button" class="quiet" id="cancel">Cancel</button>
+  </section>
+
+  <section class="done" id="done" hidden>
+    <h2 id="done-title" tabindex="-1">Your upload is ready</h2>
+    <p id="done-facts"></p>
+    <button type="button" class="go" id="save">Save video</button>
+    <button type="button" class="quiet" id="again">Try other settings</button>
+    <p class="hint">Post it from TikTok's own app or website. TikTok decides whether to re-encode it.</p>
+  </section>
+
+  <p class="note bad" id="error" role="alert" hidden></p>
+</main>
+
+<footer>
+  <p>By <a href="https://www.tiktok.com/@pointfulness">@pointfulness</a>. The <a href="https://github.com/dogsupplier/pointfulness-upload-kit">desktop kit</a> goes up to 4K and works from DaVinci Resolve. Free software (GPL-3.0), built on <a href="https://github.com/ffmpegwasm/ffmpeg.wasm">FFmpeg</a> and <a href="https://github.com/quietvoid/dovi_tool">dovi_tool</a>'s library. Not affiliated with TikTok or Dolby.</p>
+</footer>
+</body>
+</html>

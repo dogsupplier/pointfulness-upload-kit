@@ -137,6 +137,15 @@ Verdict rules:
 
 "Unique-frame fps" is the number of frames left after ffmpeg's `mpdecimate`, divided by the duration. Held frames in an edit pull it down, so read it as a frame-doubling detector, not an exact rate. For You / shadowban status can't be seen from outside, and the tool doesn't guess it.
 
+## Website version
+
+`docs/` is the maker as a web page, for phones and for anyone who doesn't want to install anything. The video is converted inside the browser and never uploaded. It has the SDR, Dolby Vision and HDR10 routes with the J+ and natural looks, up to 1080p and 60 fps, and stops at the file: there is no link checker, because browsers can't read TikTok's pages.
+
+- It needs a current Safari, Chrome, Edge or Firefox, opened directly (not inside another app), and about 1 GB of free memory. The first use downloads the encoder, about 10 MB.
+- It is plain HTML and JavaScript with no build step. `color.js` is a port of the color math in `tiktok_make.py`, so change both together. To run it: `python3 -m http.server -d docs`, then open http://localhost:8000.
+- FFmpeg comes from [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (GPL-2.0-or-later), loaded from jsDelivr and pinned by hash.
+- `docs/vendor/dolby-vision.wasm` is built from `web/dolby-vision-wasm`, a small wrapper around the [dolby_vision](https://github.com/quietvoid/dovi_tool) library (MIT). To rebuild it: `cargo build --release --target wasm32-unknown-unknown` in that folder, then copy `dvwasm.wasm` over it.
+
 ## Licence
 
 Copyright (C) 2026 pointfulness. GPL-3.0, see [LICENSE](LICENSE). Not affiliated with TikTok, ByteDance, Dolby, Adobe, Apple or Blackmagic Design. Follow TikTok's terms when you upload.

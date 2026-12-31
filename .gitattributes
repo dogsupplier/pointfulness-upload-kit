@@ -2,3 +2,9 @@
 *.bat text eol=crlf
 *.command text eol=lf
 *.py text eol=lf
+
+# The website is not part of the download.
+docs export-ignore
+web export-ignore
+*.wasm binary
+*.woff2 binary

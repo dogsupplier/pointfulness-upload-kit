@@ -3,3 +3,6 @@ __pycache__/
 .DS_Store
 checks.jsonl
 check-log.md
+
+# Rust build output
+web/*/target/
